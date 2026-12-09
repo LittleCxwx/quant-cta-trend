@@ -1,0 +1,19 @@
+{
+  "original": {
+    "name": "原始方案（已备份）",
+    "select_stock_num": 5,
+    "exclude_st": true,
+    "filters": {
+      "eps": {"enabled": true, "min": 0.0},
+      "roe": {"enabled": true, "min": 10.0}
+    },
+    "ranking": {
+      "market_cap": {"enabled": true, "weight": 1.0, "ascending": true},
+      "eps": {"enabled": false, "weight": 0.0, "ascending": false},
+      "roe": {"enabled": false, "weight": 0.0, "ascending": false},
+      "change_pct": {"enabled": false, "weight": 0.0, "ascending": false},
+      "price": {"enabled": false, "weight": 0.0, "ascending": true}
+    },
+    "schedule": {"sell_weekday": 2, "buy_weekday": 3}
+  }
+}

@@ -2,13 +2,30 @@
 
 > 周频小市值 + 基本面趋势策略，端到端流水线：**数据增量更新 → 策略回测 → 实时选股 → 交易信号 → Web 可视化**。
 
+[查看近一年原始方案回测报告](https://littlecxwx.github.io/quant-cta-trend/)
+
+## Windows 本地回测
+
+双击根目录的 `start-backtest.cmd`，或启动服务后打开 [本地回测页面](http://127.0.0.1:8000/)。
+
+```powershell
+uv venv .venv
+uv pip install --python .venv/Scripts/python.exe -r requirements.txt
+.venv/Scripts/python.exe -m scripts.cli serve --open
+```
+
+- 点右上角 **更新数据**，免费补齐最近已入库的收盘行情、当日涨跌幅、流通市值和财报。终端可运行 `.venv/Scripts/python.exe -m scripts.cli update-fast`。东方财富按交易日批量提供行情和市值，财报按报告期分页，沪深 300 来自腾讯。每日快照保存在本地，更新中断后可续跑。
+- 在 **策略回测** 勾选或移除排名指标，改方向和权重，调整筛选门槛、持股数和买卖星期。选完日期按 **运行回测**，曲线可缩放，图中阴影标出最大回撤的峰值至低点区间。勾选 **对比原始方案** 可在同一图表比较两条曲线。
+- **另存方案** 保存到 `data/strategy_presets.json`。日期、费用和未保存的调整由当前浏览器记忆。原方案规则见 `configs/strategy_presets.json`，修改前的 Git 版本标记为 `baseline-original-6828102`。
+- 首次使用会从原始统一 CSV 生成 Parquet 缓存。快速更新沿用项目已有股票池，新增行情包含收盘字段，开盘价和成交量应使用原有日线流程。回测沿用前一交易日收盘买入参考价，股票暂缺报价时按最后收盘价估值。选股和交易信号页继续使用原规则。
+
 ## ✨ 核心功能
 
-- **增量数据更新**：基于 AKShare（东方财富接口），只补最近缺失的日线和流通市值，支持断点续传和重试。
+- **增量数据更新**：免费按交易日批量补齐回测字段，原有 AKShare 更新命令仍可用于下载完整日线。
 - **策略回测**：周四选股买入、下周三卖出（涨停除外），含手续费、印花税、涨跌停判定。
 - **实时选股**：输入日期，返回 Top N 候选股。
 - **盘后交易信号**：每个交易日 16:00 后给出"明日开盘需执行的操作"清单。
-- **Web 可视化**：FastAPI + 单页 HTML + ECharts，画资金曲线、回撤、基准对比。
+- **Web 可视化**：FastAPI + 单页 HTML + 本地 ECharts，支持方案编辑、资金曲线、回撤和基准对比。
 - **AI 友好**：所有核心逻辑以 `scripts/` 模块形式暴露，配有 type hints + Google-style docstring + CLI，可被 LLM 直接调用。
 
 ## 🚀 快速开始
@@ -90,6 +107,7 @@ quant-cta-trend/
 python -m scripts.cli <command> [options]
 
 Commands:
+  update-fast 免费批量补最近缺失的回测数据
   update      增量更新本地数据(默认只补日线+流通市值)
   select      单日选股:返回 Top N 候选股
   signals     盘后交易信号:给出某日"明日开盘需执行的操作"

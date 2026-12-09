@@ -31,14 +31,20 @@ PositionRecord = dict[str, int | float | str | None]
 
 
 def _cmd_update(args: argparse.Namespace) -> int:
-    from scripts.data import update_all
-    return update_all.main.__wrapped__([str(a) for a in [
-        "--start", args.start,
-        "--end", args.end,
-        *(["--with-annual"] if args.with_annual else []),
-        *(["--reset"] if args.reset else []),
-        *(["--codes", *args.codes] if args.codes else []),
-    ]]) if False else _call_update(args)
+    return _call_update(args)
+
+
+def _cmd_update_fast(args: argparse.Namespace) -> int:
+    from datetime import date
+    from scripts.update_market import update_market
+
+    try:
+        result = update_market(date.fromisoformat(args.end) if args.end else None)
+    except (OSError, RuntimeError, ValueError) as exc:
+        logger.error("快速更新失败，可再次运行以续传：%s", exc)
+        return 1
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
 
 
 def _call_update(args: argparse.Namespace) -> int:
@@ -412,6 +418,14 @@ def _cmd_signals(args: argparse.Namespace) -> int:
 
 def _cmd_backtest(args: argparse.Namespace) -> int:
     from scripts.strategy import run_backtest
+    from scripts.strategy.config import load_presets
+
+    strategy = None
+    if args.preset:
+        strategy = load_presets().get(args.preset)
+        if strategy is None:
+            logger.error("方案不存在：%s", args.preset)
+            return 2
     result = run_backtest(
         start_date=args.start, end_date=args.end,
         init_cash=args.cash, select_stock_num=args.num,
@@ -419,6 +433,7 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
         c_rate=args.c_rate, t_rate=args.t_rate,
         exclude_st=not args.include_st,
         include_benchmark=not args.no_benchmark,
+        strategy_config=strategy,
     )
     print("=" * 60)
     print("📊 回测结果")
@@ -445,6 +460,14 @@ def _cmd_backtest(args: argparse.Namespace) -> int:
 def _cmd_serve(args: argparse.Namespace) -> int:
     """启动 FastAPI Web 服务(委托给 web.backend)。"""
     import uvicorn
+    if args.open:
+        from threading import Timer
+        import webbrowser
+
+        host = "127.0.0.1" if args.host == "0.0.0.0" else args.host
+        browser = Timer(1.2, webbrowser.open, [f"http://{host}:{args.port}/"])
+        browser.daemon = True
+        browser.start()
     uvicorn.run(
         "web.backend:app",
         host=args.host, port=args.port,
@@ -473,6 +496,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_upd.add_argument("--reset", action="store_true",
                         help="清空断点续传进度")
     p_upd.set_defaults(func=_cmd_update)
+
+    p_fast = sub.add_parser("update-fast", help="免费批量补收盘行情、流通市值和财报")
+    p_fast.add_argument("--end", help="截止日期（默认最近已入库交易日）")
+    p_fast.set_defaults(func=_cmd_update_fast)
 
     # select
     p_sel = sub.add_parser("select", help="单日选股")
@@ -517,6 +544,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_bt.add_argument("--output", help="完整 JSON 路径")
     p_bt.add_argument("--csv", help="资金曲线 CSV")
     p_bt.add_argument("--trades-csv", help="交易记录 CSV")
+    p_bt.add_argument("--preset", help="使用保存的方案 ID，例如 original")
     p_bt.set_defaults(func=_cmd_backtest)
 
     # serve
@@ -524,6 +552,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--host", default="127.0.0.1")
     p_srv.add_argument("--port", type=int, default=8000)
     p_srv.add_argument("--reload", action="store_true")
+    p_srv.add_argument("--open", action="store_true", help="启动后打开浏览器")
     p_srv.set_defaults(func=_cmd_serve)
 
     return parser

@@ -2,6 +2,8 @@
 akshare>=1.13.0        # A 股数据源(东方财富接口)
 pandas>=2.0.0
 numpy>=1.24.0
+requests>=2.31.0
+duckdb>=1.0.0          # 可选本地列式缓存,加快反复回测
 tqdm>=4.65.0           # 进度条
 
 # ===== Web Backend =====

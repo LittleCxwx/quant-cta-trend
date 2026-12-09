@@ -17,24 +17,26 @@ API:
 
 from __future__ import annotations
 
-import json
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from threading import Lock
+from time import perf_counter
 from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from scripts.common import (
-    DATA_DIR,
     STOCK_LIST_CSV,
     UNIFIED_CSV,
     logger,
 )
+from scripts.strategy.config import WEEKDAYS, indicator_options, load_presets, save_preset
+from scripts.strategy.data_loader import get_default_loader
+from scripts.strategy.market_cache import HISTORY, RECENT
 
 # ===== 静态文件目录 =====
 WEB_DIR = Path(__file__).resolve().parent
@@ -48,15 +50,9 @@ app = FastAPI(
     version="0.1.0",
 )
 
-# 允许本地前端直连(开发用)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 logging.basicConfig(level=logging.INFO)
+_update_lock = Lock()
+_update_state = {"status": "idle"}
 
 
 # ===== 辅助:把单日截面转成 dict(给前端)=====
@@ -81,24 +77,68 @@ def health() -> dict:
 def data_status() -> dict:
     """返回当前数据状态(用于前端判断"数据是否更新")。"""
     info: dict = {
-        "unified_exists": UNIFIED_CSV.exists(),
+        "unified_exists": UNIFIED_CSV.exists() or HISTORY.exists(),
         "unified_path": str(UNIFIED_CSV),
         "stock_list_exists": STOCK_LIST_CSV.exists(),
+        "recent_exists": RECENT.exists(),
     }
     if info["unified_exists"]:
         try:
-            import pandas as pd
-            # 只读一列,快速拿 max date
-            df = pd.read_csv(UNIFIED_CSV, usecols=["日期"], dtype={"日期": "string"})
-            df["日期"] = pd.to_datetime(df["日期"], errors="coerce")
-            max_d = df["日期"].max()
-            min_d = df["日期"].min()
-            info["unified_rows"] = len(df)
-            info["unified_max_date"] = max_d.strftime("%Y-%m-%d") if pd.notna(max_d) else None
-            info["unified_min_date"] = min_d.strftime("%Y-%m-%d") if pd.notna(min_d) else None
+            status = get_default_loader().status()
+            info["unified_rows"] = int(status["rows"])
+            info["unified_min_date"] = status["start"].date().isoformat() if info["unified_rows"] else None
+            info["unified_max_date"] = status["end"].date().isoformat() if info["unified_rows"] else None
         except Exception as e:  # noqa: BLE001
             info["error"] = str(e)
     return info
+
+
+def _run_update() -> None:
+    global _update_state
+    from scripts.update_market import update_market
+
+    try:
+        state = {"status": "done", **update_market()}
+    except Exception as exc:
+        logger.exception("快速更新失败")
+        state = {"status": "failed", "detail": str(exc)}
+    with _update_lock:
+        _update_state = state
+
+
+@app.post("/api/data/update", status_code=202)
+def start_update(tasks: BackgroundTasks) -> dict:
+    global _update_state
+    with _update_lock:
+        if _update_state["status"] != "running":
+            _update_state = {"status": "running"}
+            tasks.add_task(_run_update)
+        return _update_state.copy()
+
+
+@app.get("/api/data/update")
+def update_status() -> dict:
+    with _update_lock:
+        return _update_state.copy()
+
+
+@app.get("/api/strategies")
+def strategies() -> dict:
+    return {"indicators": indicator_options(), "presets": load_presets(), "weekdays": WEEKDAYS}
+
+
+class PresetRequest(BaseModel):
+    key: str | None = None
+    strategy: dict
+
+
+@app.post("/api/strategies")
+def create_strategy(req: PresetRequest) -> dict:
+    try:
+        key, preset = save_preset(req.strategy, req.key)
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"key": key, "strategy": preset}
 
 
 @app.get("/api/select")
@@ -155,37 +195,49 @@ def api_signals(
 
 
 class BacktestRequest(BaseModel):
-    start: str = Field("2018-01-01")
-    end: str = Field("2025-12-31")
+    start: date = date(2018, 1, 1)
+    end: date = date(2025, 12, 31)
     num: int = Field(5, ge=1, le=20)
     cash: float = Field(10_000.0, gt=0)
     eps: float = Field(0.0)
     roe: float = Field(10.0)
-    c_rate: float = Field(1.2 / 10000)
-    t_rate: float = Field(1.0 / 1000)
+    c_rate: float = Field(1.2 / 10000, ge=0, lt=1)
+    t_rate: float = Field(1.0 / 1000, ge=0, lt=1)
     include_st: bool = Field(False)
     no_benchmark: bool = Field(False)
+    strategy: dict | None = None
+    compare_original: bool = False
 
 
 @app.post("/api/backtest")
 def api_backtest(req: BacktestRequest) -> dict:
     """历史回测(POST 因为参数较多)。"""
+    started = perf_counter()
     try:
         from scripts.strategy import run_backtest
-        result = run_backtest(
-            start_date=req.start, end_date=req.end,
-            init_cash=req.cash, select_stock_num=req.num,
-            eps_threshold=req.eps, roe_threshold=req.roe,
+        options = dict(
+            start_date=req.start.isoformat(), end_date=req.end.isoformat(),
+            init_cash=req.cash,
             c_rate=req.c_rate, t_rate=req.t_rate,
+        )
+        result = run_backtest(
+            **options, select_stock_num=req.num, eps_threshold=req.eps, roe_threshold=req.roe,
             exclude_st=not req.include_st,
             include_benchmark=not req.no_benchmark,
+            strategy_config=req.strategy,
         )
-    except (FileNotFoundError, ValueError) as e:
+        data = result.to_dict()
+        if req.compare_original:
+            from scripts.strategy.config import default_strategy
+            original = run_backtest(**options, include_benchmark=False, strategy_config=default_strategy())
+            data["comparison"] = {"metrics": original.metrics, "asset_curve": original.asset_curve}
+    except (FileNotFoundError, ValueError, TypeError, AttributeError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:  # noqa: BLE001
         logger.exception("回测失败")
         raise HTTPException(status_code=500, detail=f"回测失败: {e}")
-    return result.to_dict()
+    data["elapsed_seconds"] = round(perf_counter() - started, 2)
+    return data
 
 
 @app.get("/api/chart/echarts")

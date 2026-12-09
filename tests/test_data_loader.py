@@ -30,3 +30,17 @@ def test_get_prev_day_snapshot_returns_none_before_first_date(tmp_path):
     ]).to_csv(fp, index=False)
 
     assert DataLoader(fp).get_prev_day_snapshot("2026-06-05") is None
+
+
+def test_load_can_revisit_earlier_dates_after_a_narrow_window(tmp_path):
+    fp = tmp_path / "unified.csv"
+    pd.DataFrame([
+        {"日期": "2026-06-05", "股票代码": "000001", "收盘": 10},
+        {"日期": "2026-06-10", "股票代码": "000001", "收盘": 11},
+    ]).to_csv(fp, index=False)
+    loader = DataLoader(fp)
+
+    assert loader.load(start="2026-06-10")["收盘"].tolist() == [11]
+    assert loader.load(start="2026-06-10")["收盘"].tolist() == [11]
+    assert loader.load(end="2026-06-05")["收盘"].tolist() == [10]
+    assert loader.load()["收盘"].tolist() == [10, 11]

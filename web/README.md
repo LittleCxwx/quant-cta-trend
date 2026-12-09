@@ -2,6 +2,8 @@
 
 > 零 npm 依赖、零构建步骤,Python 启动即可使用。
 
+Windows 用户可双击项目根目录的 `start-backtest.cmd`。打开页面后默认使用原始方案计算近一年，日期和上次编辑的设置会在同一浏览器恢复。点 **另存方案** 把指标、权重、筛选门槛、持股数和交易星期写到 `data/strategy_presets.json`。
+
 ## 启动
 
 ```bash
@@ -31,6 +33,8 @@ web/
 | --- | --- | --- |
 | `GET` | `/api/health` | 健康检查 |
 | `GET` | `/api/data/status` | 数据状态(最新日期、股票数等) |
+| `POST / GET` | `/api/data/update` | 启动免费增量更新 / 查看进度 |
+| `GET / POST` | `/api/strategies` | 查询原始及自定义方案 / 保存自定义方案 |
 | `GET` | `/api/select?date=&num=&roe=&eps=` | 单日选股 |
 | `GET` | `/api/signals?date=&budget=&holdings=` | 盘后交易信号 |
 | `POST` | `/api/backtest` | 历史回测 |
@@ -41,9 +45,9 @@ web/
 ## 前端功能
 
 - **选股 Tab**：表单 + 结果表，显示 Top N 候选股（代码/名称/EPS/ROE/市值）。
-- **回测 Tab**：参数表单 + ECharts 资金曲线 + 回撤阴影 + 评价指标卡片 + 交易记录表。
+- **回测 Tab**：调日期、指标、权重与买卖星期，查看资金曲线、回撤区间和原方案对照，下载交易记录。
 - **交易信号 Tab**：分 BUY/SELL/HOLD 三块，附"原因"列（人话解释为什么这样操作）。
-- **数据 Tab**：展示当前数据状态 + CLI 更新命令。
+- **数据 Tab**：查看行情范围、缓存状态及更新命令。右上角可直接触发更新。
 
 ## 浏览器打开后第一件事
 
@@ -70,4 +74,4 @@ gunicorn web.backend:app -w 2 -k uvicorn.workers.UvicornWorker -b 0.0.0.0:8000
 前端：
 - 在 `web/static/index.html` 加 `<section class="tab-panel" id="tab-xxx">`。
 - 在 `web/static/app.js` 加新 tab 的提交逻辑。
-- ECharts 通过 CDN 加载（`index.html` 已有），不需要任何构建工具。
+- ECharts 从项目的 `web/static/vendor` 本地加载，离线也能渲染。

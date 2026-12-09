@@ -102,4 +102,4 @@ web/backend/__pycache__/
 *.sock
 
 # ===== Data =====
-data/
+/data/

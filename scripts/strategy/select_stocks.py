@@ -16,6 +16,7 @@ from typing import Optional
 import pandas as pd
 
 from scripts.common import EXCLUDED_PREFIXES, is_excluded
+from scripts.strategy.config import INDICATORS, normalize_strategy
 from scripts.strategy.data_loader import get_default_loader
 
 # ===== 策略元信息 =====
@@ -51,6 +52,7 @@ def select_stocks(
     eps_threshold: float = 0.0,
     roe_threshold: float = 10.0,
     exclude_st: bool = True,
+    strategy_config: dict | None = None,
 ) -> pd.DataFrame:
     """对单日截面应用选股策略。
 
@@ -84,15 +86,43 @@ def select_stocks(
     # 1. 板块 / ST 过滤
     df = _filter_excluded_codes(df, exclude_st=exclude_st)
 
-    # 2. 基本面过滤
-    df = df[(df["EPSJB"] > eps_threshold) & (df["ROEJQ"] > roe_threshold)]
+    # 2. 基本面过滤。传入方案时，网页中的指标开关和阈值优先。
+    if strategy_config is None:
+        df = df[(df["EPSJB"] > eps_threshold) & (df["ROEJQ"] > roe_threshold)]
+        df = df.sort_values("流通市值", ascending=True).head(select_stock_num).copy()
+    else:
+        config = normalize_strategy(strategy_config)
+        filters = config["filters"]
+        if filters["eps"]["enabled"]:
+            df = df[df["EPSJB"] > float(filters["eps"]["min"])]
+        if filters["roe"]["enabled"]:
+            df = df[df["ROEJQ"] > float(filters["roe"]["min"])]
 
-    # 3. 排序 + Top N
-    df = df.sort_values("流通市值", ascending=True).head(select_stock_num).copy()
+        # 各指标先转换为 0~1 的截面排名，再按权重合成一个总分。
+        # 这样增加或移除指标只会改变方案文件，不需要改回测代码。
+        ranking = config["ranking"]
+        score = pd.Series(0.0, index=df.index)
+        total_weight = 0.0
+        for key, rule in ranking.items():
+            meta = INDICATORS.get(key)
+            weight = float(rule.get("weight", 0.0))
+            column = meta["column"] if meta else None
+            if not meta or not rule.get("enabled") or weight <= 0 or column not in df.columns:
+                continue
+            values = pd.to_numeric(df[column], errors="coerce")
+            ranks = values.rank(pct=True, ascending=not bool(rule.get("ascending", meta["ascending"])))
+            score = score.add(ranks.fillna(0.0) * weight, fill_value=0.0)
+            total_weight += weight
+        if total_weight <= 0:
+            raise ValueError("所选排序指标在该区间没有对应字段")
+        df["策略得分"] = score / total_weight
+        df = df.sort_values(["策略得分", "股票代码"], ascending=[False, True]).head(
+            int(config["select_stock_num"])
+        ).copy()
 
     # 4. 计算等权(若资金不足可由调用方重算)
     if not df.empty:
-        df["选股权重"] = 1.0 / select_stock_num
+        df["选股权重"] = 1.0 / (select_stock_num if strategy_config is None else len(df))
 
     return df.reset_index(drop=True)
 
@@ -105,6 +135,7 @@ def select_stocks_for_date(
     exclude_st: bool = True,
     use_prev_day: bool = True,
     loader=None,
+    strategy_config: dict | None = None,
 ) -> pd.DataFrame:
     """便捷函数:对某一日(或其前一日)做选股。
 
@@ -141,4 +172,5 @@ def select_stocks_for_date(
         eps_threshold=eps_threshold,
         roe_threshold=roe_threshold,
         exclude_st=exclude_st,
+        strategy_config=strategy_config,
     )

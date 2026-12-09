@@ -1,6 +1,6 @@
 # ===== 项目级 =====
 quant-cta-trend linguist-language=Python
-quant-cta-trend/vendor/** -linguist-vendored
+web/static/vendor/** linguist-vendored
 
 # ===== 行尾 =====
 *.py         text eol=lf
