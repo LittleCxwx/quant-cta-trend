@@ -1,0 +1,168 @@
+{
+  "sources": [
+    {
+      "id": "factors",
+      "title": "Kenneth French · 五因子与规模、盈利能力",
+      "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/f-f_5_factors_2x3.html",
+      "finding": "规模和经营盈利能力是公开因子研究中的两个选股维度。本项目使用流通市值、已公告 ROE 和每股收益构建简化的 A 股多头方案。",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "momentum",
+      "title": "Kenneth French · 中期动量因子构建",
+      "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_mom_factor.html",
+      "finding": "按过去第 2 至第 12 个月的收益区分强弱，并跳过最近一个月。本项目用 252 与 21 个交易日近似月数。",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "variance",
+      "title": "Kenneth French · 按历史波动分组",
+      "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_port_form_VAR.html",
+      "finding": "公开组合按过去 60 日的日收益方差分组。本项目使用 60 日标准差排序，优先选择波动较小的股票。",
+      "checked": "2026-12-11"
+    },
+    {
+      "id": "reversal",
+      "title": "Kenneth French · 短期反转因子构建",
+      "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/det_st_rev_factor.html",
+      "finding": "按最近一个月的收益构建短期反转组合。本项目取 21 个交易日跌幅靠前且每股收益为正的股票。",
+      "checked": "2026-12-11"
+    }
+  ],
+  "strategies": [
+    {
+      "id": "small_cap",
+      "name": "盈利小市值",
+      "family": "规模",
+      "idea": "从已经盈利、资本回报达到门槛的公司中，优先选规模较小的公司。",
+      "rules": ["每股收益 EPS 大于 0", "净资产收益率 ROE 大于 10%", "流通市值从小到大排序"],
+      "risk": "小公司对市场流动性更敏感，集中下跌时回撤可能很深。",
+      "observe": "看小市值偏好能否带来收益，以及大跌时的回撤。",
+      "factors": [{"key": "cap", "weight": 1, "higher": false}],
+      "eps_min": 0,
+      "roe_min": 10,
+      "market_filter": false,
+      "sources": ["factors"]
+    },
+    {
+      "id": "profitability",
+      "name": "盈利能力",
+      "family": "基本面",
+      "idea": "优先选用股东投入的资金赚取更多利润的公司。",
+      "rules": ["每股收益 EPS 大于 0", "净资产收益率 ROE 大于 0", "已公告 ROE 从高到低排序"],
+      "risk": "高 ROE 可能伴随高负债或一次性利润，股价也可能已经很贵。",
+      "observe": "比较赚钱能力强的公司能否在当前市场得到回报。",
+      "factors": [{"key": "roe", "weight": 1, "higher": true}],
+      "eps_min": 0,
+      "roe_min": 0,
+      "market_filter": false,
+      "sources": ["factors"]
+    },
+    {
+      "id": "momentum",
+      "name": "中期动量",
+      "family": "趋势",
+      "idea": "优先选过去一段时间持续走强的股票，跳过最近一个月以减少短期噪声。",
+      "rules": ["用 21 日前收盘价除以 252 日前收盘价，再减 1", "将这一段涨幅从高到低排序"],
+      "risk": "行情突然反转时，曾经的强势股可能集中回落。",
+      "observe": "看趋势延续带来的收益能否覆盖趋势反转的损失。",
+      "factors": [{"key": "momentum", "weight": 1, "higher": true}],
+      "eps_min": null,
+      "roe_min": null,
+      "market_filter": false,
+      "sources": ["momentum"]
+    },
+    {
+      "id": "low_vol",
+      "name": "低波动",
+      "family": "防御",
+      "idea": "优先选最近每天涨跌较小的股票，观察持有过程能否更平稳。",
+      "rules": ["计算过去 60 个交易日的日收益标准差", "标准差从低到高排序"],
+      "risk": "横盘后也可能突然下跌，在快速上涨的市场里可能落后。",
+      "observe": "重点比较最大回撤、年化波动和收益的取舍。",
+      "factors": [{"key": "volatility", "weight": 1, "higher": false}],
+      "eps_min": null,
+      "roe_min": null,
+      "market_filter": false,
+      "sources": ["variance"]
+    },
+    {
+      "id": "reversal",
+      "name": "短期反转",
+      "family": "反转",
+      "idea": "从仍然盈利的公司中，选择最近一个月跌得较多的股票，观察随后能否反弹。",
+      "rules": ["每股收益 EPS 大于 0", "计算最近 21 个交易日的股价变化", "最近涨跌幅从低到高排序"],
+      "risk": "下跌可能来自经营恶化，买入后可能继续下跌。",
+      "observe": "看反弹幅度与继续下跌的风险，以及调仓费用。",
+      "factors": [{"key": "return_21", "weight": 1, "higher": false}],
+      "eps_min": 0,
+      "roe_min": null,
+      "market_filter": false,
+      "sources": ["reversal"]
+    },
+    {
+      "id": "balanced",
+      "name": "多因子均衡",
+      "family": "组合",
+      "idea": "同时考虑公司规模、赚钱能力、股价趋势和日常波动，减少只依赖一个指标。",
+      "rules": ["每股收益 EPS 大于 0，ROE 大于 0", "小市值、高 ROE、强中期动量、低波动分别打分", "四项排名得分各占 25%"],
+      "risk": "多个指标可能同时失效，等权分配也会削弱单个强势因子的效果。",
+      "observe": "比较收益是否更均衡，以及回撤是否有所改善。",
+      "factors": [
+        {"key": "cap", "weight": 1, "higher": false},
+        {"key": "roe", "weight": 1, "higher": true},
+        {"key": "momentum", "weight": 1, "higher": true},
+        {"key": "volatility", "weight": 1, "higher": false}
+      ],
+      "eps_min": 0,
+      "roe_min": 0,
+      "market_filter": false,
+      "sources": ["factors", "momentum", "variance"]
+    },
+    {
+      "id": "trend_guard",
+      "name": "趋势防守",
+      "family": "择时",
+      "idea": "按多因子均衡选股，并在大盘趋势偏弱时持有现金。",
+      "rules": ["选股规则与多因子均衡相同", "每次调仓前比较沪深 300 与其 120 日平均收盘价", "指数低于均线时，下一交易日卖出可成交持仓并保留现金"],
+      "risk": "来回穿越均线可能导致反复买卖，快速反弹时也可能错过机会。",
+      "observe": "看减少市场暴露能否降低回撤，以及为此放弃了多少收益。",
+      "factors": [
+        {"key": "cap", "weight": 1, "higher": false},
+        {"key": "roe", "weight": 1, "higher": true},
+        {"key": "momentum", "weight": 1, "higher": true},
+        {"key": "volatility", "weight": 1, "higher": false}
+      ],
+      "eps_min": 0,
+      "roe_min": 0,
+      "market_filter": true,
+      "sources": ["factors", "momentum", "variance"],
+      "implementation": "120 日均线是本项目固定设置的风控规则。信号只在调仓时检查，现金利息按 0 计算。"
+    }
+  ],
+  "glossary": [
+    {"term": "累计收益", "text": "整个区间结束时赚了或亏了多少。10 万元变成 11 万元，累计收益就是 10%。"},
+    {"term": "最大回撤", "text": "资金从前期最高点到后面最低点跌了多少。10 万元跌到 8 万元，对应回撤 20%。"},
+    {"term": "年化收益", "text": "把本段增长速度换算成年增长速度。区间较短时参考价值有限。"},
+    {"term": "年化波动", "text": "每天收益起伏大小换算到一年。数值越大，持有体验通常越不平稳。"},
+    {"term": "EPS", "text": "每股收益，即公司利润分摊到每一股后的数值。这里只作为是否盈利的门槛。"},
+    {"term": "ROE", "text": "净资产收益率，用来观察公司利用股东资金赚钱的能力。例如 10% 可粗略理解为每 100 元净资产带来 10 元利润。"},
+    {"term": "流通市值", "text": "可以在市场流通的股票，按当前价格计算的总价值。它衡量可交易部分的公司规模。"},
+    {"term": "动量", "text": "一段时间里股价涨得越多，排名越靠前。它依赖趋势有机会延续。"},
+    {"term": "调仓", "text": "按既定时间重新选股，卖出不再需要的部分，买入新的部分。"},
+    {"term": "滑点", "text": "模拟成交价与实际成交价之间可能存在的差距。回测给买卖价格加上一定不利偏移。"}
+  ],
+  "data_limits": [
+    "股票池来自项目原有的约 3400 只股票，历史退市与新上市股票覆盖不完整，存在幸存者偏差。",
+    "股价使用未复权收盘价，现金分红、送转股及除权调整尚未完整计入，价格型信号和收益都会受到影响。",
+    "财务数据使用已有公告日期，按至少下一交易日可用处理。历史财务值可能含后续修订；ROE 的年报、季报口径混合。",
+    "缺少完整成交量与买卖盘口。涨跌停按日涨跌幅保守近似，停牌、冲击成本和实际可成交量仍有误差。",
+    "研究来源包含海外多空因子组合，本项目实现的是 A 股只做多、等金额分配的简化方案。",
+    "所有默认规则在本轮比较前固定；同一份历史数据上的多方案比较，仍可能产生事后挑选偏差。"
+  ],
+  "deferred": [
+    {"name": "价值与红利", "reason": "需要历史时点的市盈率、市净率、分红与复权数据，才能支持估值与股息回报计算。"},
+    {"name": "ETF 跨资产轮动", "reason": "需要股票、债券、黄金等 ETF 的完整复权历史和统一交易日。"},
+    {"name": "机器学习选股", "reason": "需要更多可回溯特征、滚动训练和独立验证集，才能检验泛化能力。"}
+  ]
+}

@@ -127,6 +127,38 @@ def strategies() -> dict:
     return {"indicators": indicator_options(), "presets": load_presets(), "weekdays": WEEKDAYS}
 
 
+@app.get("/api/research/catalog")
+def research_catalog() -> dict:
+    from scripts.strategy.research import catalog
+
+    return catalog()
+
+
+class ResearchRequest(BaseModel):
+    start: date
+    end: date
+    cash: float = Field(100_000, gt=0, allow_inf_nan=False)
+    count: int = Field(20, ge=1, le=100)
+    frequency: str = "monthly"
+    commission: float = Field(0.00012, ge=0, le=0.01, allow_inf_nan=False)
+    slippage: float = Field(0.0005, ge=0, le=0.02, allow_inf_nan=False)
+
+
+@app.post("/api/research/compare")
+def research_compare(req: ResearchRequest) -> dict:
+    from scripts.strategy.research import compare
+
+    try:
+        return compare(**req.model_dump(mode="json"))
+    except (ValueError, FileNotFoundError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/research")
+def research_page() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "research.html"))
+
+
 class PresetRequest(BaseModel):
     key: str | None = None
     strategy: dict

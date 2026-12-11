@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>多策略研究与收益对比</title>
+  <link rel="stylesheet" href="./static/research.css">
+  <script defer src="./static/vendor/echarts.min.js"></script>
+  <script defer src="./static/research.js"></script>
+</head>
+<body data-mode="live">
+  <header>
+    <a href="/" class="home-link">量化回测</a>
+    <nav><a id="local-editor" href="/">自定义策略</a><a href="https://github.com/LittleCxwx/quant-cta-trend">GitHub 项目</a></nav>
+  </header>
+  <main>
+    <div class="title-row">
+      <div><h1>多策略研究与收益对比</h1><p id="page-meta">正在读取本地行情与策略说明…</p></div>
+      <a href="#strategy-library" class="text-link">查看每种策略怎么做 ↓</a>
+    </div>
+
+    <form id="compare-form" class="controls card">
+      <label id="published-period" hidden>报告区间<select id="period"></select></label>
+      <label class="live-control">开始日期<input type="date" name="start" min="2019-02-01" required></label>
+      <label class="live-control">结束日期<input type="date" name="end" required></label>
+      <label>起始资金（元）<input type="number" name="cash" value="100000" min="1000" step="1000" required></label>
+      <label>目标持股数<input type="number" name="count" value="20" min="1" max="100" required></label>
+      <label>调仓频率<select name="frequency"><option value="monthly">每月</option><option value="weekly">每周</option></select></label>
+      <button class="primary live-control" id="compare-run" type="submit">比较七种策略</button>
+      <details class="live-control cost-settings"><summary>交易成本</summary>
+        <label>手续费（万分比）<input type="number" name="commission" value="1.2" min="0" max="100" step="0.1" required></label>
+        <label>滑点（万分比）<input type="number" name="slippage" value="5" min="0" max="200" step="0.1" required></label>
+      </details>
+    </form>
+    <p id="run-message" role="status" aria-live="polite"></p>
+
+    <section class="card">
+      <div class="section-title"><h2>同一区间的结果</h2><button id="export-summary" type="button" disabled>下载对比表</button></div>
+      <p id="result-meta" class="muted">计算后显示收益、回撤和资金占用。</p>
+      <div class="table-scroll">
+        <table id="comparison">
+          <thead><tr><th>查看曲线</th><th>策略</th><th>累计收益</th><th>最大回撤</th><th>期末资产</th><th>年化收益</th><th>年化波动</th><th>平均股票仓位</th><th>费用与滑点</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="note">收益和回撤均基于本地历史数据估算。原股票池存在幸存者偏差，未复权价格及分红缺失会影响结果，数据说明列在页面下方。</p>
+    </section>
+
+    <section class="card chart-card">
+      <h2>资金曲线与回撤</h2>
+      <p class="muted">在表格中勾选要同时显示的策略。拖动底部滑块可以放大时间区间。</p>
+      <div id="comparison-chart" role="img" aria-label="所选策略的资金曲线与每日回撤"></div>
+    </section>
+
+    <section class="card">
+      <h2>逐年收益</h2>
+      <p class="muted">每个年份只统计当前所选日期覆盖的部分，期末持仓按当日收盘价估值。</p>
+      <div class="table-scroll"><table id="annual"><thead></thead><tbody></tbody></table></div>
+    </section>
+
+    <section id="strategy-library">
+      <div class="section-title"><h2>七种策略怎么做</h2><p class="muted">规则与参数在本轮比较前固定</p></div>
+      <div id="strategy-cards" class="strategy-grid"></div>
+    </section>
+
+    <section class="card">
+      <h2>看懂这些指标</h2>
+      <dl id="glossary" class="glossary"></dl>
+    </section>
+
+    <section class="card">
+      <h2>回测计算口径</h2>
+      <p>默认以 10 万元、20 个持股名额、每月调仓比较七种方案。每个名额分到 5,000 元，100 股取整可能导致高价股票买不起，因此同时展示平均股票仓位。</p>
+      <ul id="methodology"></ul>
+      <details open><summary>数据覆盖与结果局限</summary><ul id="data-limits"></ul></details>
+    </section>
+
+    <section class="card">
+      <h2>研究来源</h2>
+      <p class="muted">以下资料提供策略方向与构建定义。页面中的收益由本项目的 A 股数据和简化规则重新计算。</p>
+      <div id="sources"></div>
+      <h3>其他方案的数据要求</h3>
+      <ul id="deferred"></ul>
+    </section>
+    <footer id="report-footer"></footer>
+  </main>
+</body>
+</html>

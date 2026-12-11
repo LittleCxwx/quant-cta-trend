@@ -282,6 +282,7 @@ header h1 { font-size: 22px; white-space: nowrap; }
 header h1 span { margin-left: 12px; font-size: 13px; font-weight: 400; color: #b8cfc3; }
 header .btn-secondary { color: #fff; background: #274c3f; border: 1px solid #537567; }
 header .btn-secondary:hover { background: #355e4e; }
+.library-link { color: #fff; text-underline-offset: 4px; }
 #update-message:not(:empty) { padding: 7px clamp(16px, 3vw, 48px); color: #315642; background: #e9f2eb; }
 .tabs { padding-inline: clamp(16px, 3vw, 48px); }
 .tab.active { color: #235842; border-bottom-color: #286851; }
