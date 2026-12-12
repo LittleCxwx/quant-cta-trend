@@ -36,6 +36,7 @@
   }
 
   function renderLibrary() {
+    $("#focus-strategy").replaceChildren(...library.strategies.map(strategy => new Option(strategy.name, strategy.id)));
     $("#strategy-cards").replaceChildren(...library.strategies.map((strategy, index) => {
       const card = node("article", undefined, "strategy");
       card.id = "strategy-" + strategy.id;
@@ -97,6 +98,15 @@
       ];
     });
     const dates = current.benchmark.curve.map(row => row.date);
+    const focused = current.strategies.find(item => item.id === $("#focus-strategy").value);
+    if (focused && visible.has(focused.id)) {
+      const assets = new Map(focused.curve.map(row => [row.date, row.total_asset]));
+      for (const [key, name, color] of [["buys", "所选策略买入日", "#3578a5"], ["sells", "所选策略卖出日", "#bc6248"]]) {
+        series.push({name, type: "scatter", symbol: "triangle", symbolRotate: key === "sells" ? 180 : 0,
+          symbolSize: 8, itemStyle: {color}, z: 5,
+          data: (focused.events || []).filter(event => event[key] > 0).map(event => [event.date, assets.get(event.date)])});
+      }
+    }
     chart.setOption({
       animation: false, tooltip: {trigger: "axis", confine: true},
       grid: [{left: 68, right: 18, top: 48, height: "43%"}, {left: 68, right: 18, top: "64%", bottom: 66}],
@@ -184,6 +194,29 @@
       input("frequency").value = settings.frequency;
     }
     renderChart();
+    renderFocused();
+  }
+
+  function renderFocused() {
+    const id = $("#focus-strategy").value;
+    const strategy = library.strategies.find(item => item.id === id);
+    const result = current.strategies.find(item => item.id === id);
+    $("#focus-description").textContent = strategy.idea + " " + strategy.rules.join("。");
+    $("#focus-performance").textContent = strategy.name + " · 累计收益 " + percent(result.metrics.累计收益率) +
+      " · 最大回撤 " + percent(result.metrics.最大回撤) + " · 期末资产 ¥" + number(result.metrics.期末总资产);
+    $("#focus-schedule").textContent = (current.settings.frequency === "monthly" ? "每月" : "每周") +
+      "首个交易日 15:00 收盘模拟调仓，区间首日也会建仓。信号来自前一交易日，先卖出超额或移出的部分，再买入补足。缺报价或触发跌停限制时等待后续计划调仓。";
+    $("#edit-focused").href = published ? "https://github.com/LittleCxwx/quant-cta-trend#多策略研究" : "/?preset=research_" + id;
+    $("#edit-focused").textContent = published ? "查看本地调整与重算方法" : "调整这套策略的指标和买卖安排";
+    const events = result.events || [];
+    $("#trade-calendar tbody").replaceChildren(...events.slice(-100).reverse().map(event => {
+      const row = node("tr");
+      for (const value of [event.date, event.signal_date, event.execution_time, event.buys, event.sells,
+        strategy.market_filter ? event.defensive ? "转为现金" : "允许持股" : "按选股规则持股"]) row.append(node("td", value));
+      return row;
+    }));
+    $("#calendar-count").textContent = "本区间共 " + events.length + " 个计划调仓日" +
+      (events.length > 100 ? "，显示最近 100 个" : "") + "。单只股票的卖出原因与逐笔记录可在本地策略回测页查看。";
   }
 
   async function run() {
@@ -266,6 +299,10 @@
   }
 
   form.addEventListener("submit", event => { event.preventDefault(); if (!published) run(); });
+  $("#focus-strategy").addEventListener("change", () => {
+    visible = new Set([$("#focus-strategy").value, "benchmark"]);
+    render(current);
+  });
   $("#export-summary").addEventListener("click", exportSummary);
   new ResizeObserver(() => chart?.resize()).observe($("#comparison-chart"));
   initialize().catch(error => { $("#run-message").textContent = error.message; });

@@ -19,7 +19,7 @@ from scripts.strategy.research import catalog, compare
 def _public_result(result: dict) -> dict:
     data = {key: value for key, value in result.items() if key != "strategies"}
     data["strategies"] = [
-        {key: item[key] for key in ("id", "name", "metrics", "annual", "curve")}
+        {key: item[key] for key in ("id", "name", "metrics", "annual", "curve", "events")}
         for item in result["strategies"]
     ]
     return data

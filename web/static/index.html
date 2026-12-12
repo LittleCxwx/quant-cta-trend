@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>策略回测 · A 股小市值轮动</title>
+  <title>策略回测 · A 股多策略</title>
   <link rel="stylesheet" href="/static/style.css" />
   <script defer src="/static/vendor/echarts.min.js"></script>
 </head>
 <body>
   <header>
-    <h1>策略回测 <span>A 股小市值轮动</span></h1>
+    <h1>策略回测 <span>A 股多策略</span></h1>
     <div class="header-meta">
       <a class="library-link" href="/research">多策略研究与收益对比</a>
       <span id="data-status">正在读取行情…</span>
@@ -80,6 +80,7 @@
               <h2>策略方案</h2>
               <label for="preset">选择方案</label>
               <select id="preset"><option value="original">原始方案</option></select>
+              <p id="preset-description" class="hint"></p>
               <label for="strategy-name">方案名称</label>
               <input id="strategy-name" maxlength="80" placeholder="例如 小市值与盈利">
               <div class="button-row">
@@ -97,7 +98,7 @@
               <div class="field-pair">
                 <label>开始日期<input type="date" name="start" required></label>
                 <label>结束日期<input type="date" name="end" required></label>
-                <label>起始资金（元）<input type="number" name="cash" value="10000" min="1" step="any" required></label>
+                <label>起始资金（元）<input type="number" name="cash" value="100000" min="1" step="any" required></label>
                 <label>每次买几只<input type="number" name="num" value="5" min="1" max="100" required></label>
               </div>
             </div>
@@ -112,22 +113,28 @@
                 <input type="number" name="roe" value="10" step="any" aria-label="ROE 门槛" required>
               </div>
               <label class="check-row"><input type="checkbox" name="include_st"> 包含 ST 风险警示股票</label>
+              <label class="check-row"><input type="checkbox" name="market_filter"> 大盘弱于 120 日均线时持有现金</label>
             </div>
             <div class="config-section">
               <h2>排名指标</h2>
               <p class="hint">勾选要参与排名的指标。数字越大，对选股的影响越大。</p>
               <div id="factor-list"></div>
             </div>
-            <details class="config-section">
-              <summary>买卖时间与费用</summary>
+            <div class="config-section">
+              <h2>买卖时间与费用</h2>
+              <label>成交口径<select name="engine"><option value="research">收盘模拟调仓</option><option value="legacy">原方案参考价模拟</option></select></label>
+              <label>买卖安排<select name="schedule_mode"><option value="monthly">每月首个交易日调仓</option><option value="weekly">每周首个交易日调仓</option><option value="weekday">指定星期买入与卖出</option></select></label>
               <div class="field-pair">
-                <label>买入日<select name="buy_day"></select></label>
-                <label>卖出日<select name="sell_day"></select></label>
+                <label class="weekday-control">买入日<select name="buy_day"></select></label>
+                <label class="weekday-control">卖出日<select name="sell_day"></select></label>
                 <label>手续费（万分比）<input type="number" name="c_rate" value="1.2" min="0" max="9999" step="any" required></label>
-                <label>印花税（千分比）<input type="number" name="t_rate" value="1" min="0" max="999" step="any" required></label>
+                <label id="tax-control">印花税（千分比）<input type="number" name="t_rate" value="1" min="0" max="999" step="any" required></label>
+                <label id="slippage-control">滑点（万分比）<input type="number" name="slippage" value="5" min="0" max="200" step="any" required></label>
               </div>
-            </details>
+              <p id="schedule-summary" class="hint"></p>
+            </div>
             <div class="run-controls">
+              <label class="check-row"><input type="checkbox" name="auto_run" checked> 修改后自动计算</label>
               <label class="check-row"><input type="checkbox" name="compare"> 对比原始方案</label>
               <button class="btn-primary" id="run-backtest" type="submit">运行回测</button>
               <p id="strategy-message" role="status" aria-live="polite"></p>
@@ -138,7 +145,7 @@
         <div class="results">
           <div class="results-heading">
             <div>
-              <h2>回测结果</h2>
+              <h2 id="result-title">回测结果</h2>
               <p id="backtest-meta" class="hint" role="status">等待加载行情</p>
             </div>
             <button class="btn-secondary" id="export-trades" type="button" disabled>下载交易记录</button>
@@ -146,15 +153,16 @@
           <div class="metrics-grid" id="metrics"></div>
           <section class="result-card">
             <h3>资金曲线与回撤</h3>
-            <p class="hint">买入按前一交易日收盘价模拟，卖出按当日收盘价模拟。</p>
+            <p id="execution-note" class="hint"></p>
             <div id="chart-backtest" class="chart-box" aria-label="策略资金曲线和每日回撤图"></div>
             <div id="drawdown-range" class="drawdown-range"></div>
           </section>
           <section class="result-card">
             <h3>交易记录 <small id="trades-count"></small></h3>
+            <div class="trade-controls"><label>查看操作<select id="trade-action"><option value="all">全部买卖</option><option value="sell">只看卖出</option><option value="buy">只看买入</option></select></label><p id="trade-summary" class="hint"></p></div>
             <div class="table-scroll">
               <table class="data-table" id="table-trades">
-                <thead><tr><th>日期</th><th>操作</th><th>代码</th><th>名称</th><th>价格</th><th>股数</th><th>金额</th><th>费用</th><th>现金余额</th></tr></thead>
+                <thead><tr><th>交易日期</th><th>操作</th><th>模拟成交时点</th><th>信号日期</th><th>代码</th><th>名称</th><th>价格</th><th>股数</th><th>金额</th><th>费用</th><th>现金余额</th><th>买卖原因</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -211,7 +219,7 @@
 
       <h2>数据说明</h2>
       <p>快速更新补齐项目原有股票池的收盘价、涨跌幅、流通市值和按公告日生效的财报。北京时间 16:00 后尝试同步当日数据。</p>
-      <p>回测沿用原策略的前一交易日收盘买入参考价和卖出日收盘价。快速更新的日期没有开盘价和成交量。</p>
+      <p>七种研究方案使用前日信号、当日收盘模拟成交。原方案提供前一交易日收盘买入参考价的历史口径，买卖安排和具体成交时点显示在回测页。快速更新的日期没有开盘价和成交量。</p>
       <pre class="code-block">.venv\Scripts\python.exe -m scripts.cli update-fast</pre>
     </section>
   </main>

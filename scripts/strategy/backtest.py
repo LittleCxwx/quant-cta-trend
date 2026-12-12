@@ -236,6 +236,8 @@ def run_backtest(
                 cash += amt - tax - commission
                 trade_records.append({
                     "date": date_text,
+                    "signal_date": date_text, "execution_time": "15:00 收盘模拟",
+                    "reason": "到达设定卖出星期",
                     "code": code, "name": str(held_quotes.at[code, "名称"]), "action": "sell",
                     "price": round(price, 4), "shares": shares,
                     "amount": round(amt, 2), "fee": round(tax + commission, 2),
@@ -274,6 +276,9 @@ def run_backtest(
                     last_close[code] = float(day_quotes.at[code, "收盘"])
                     trade_records.append({
                         "date": date_text,
+                        "signal_date": pd.Timestamp(prev_snap["日期"].iloc[0]).strftime("%Y-%m-%d"),
+                        "execution_time": "买入日记账，前日收盘参考价",
+                        "reason": "到达设定买入星期，按前一交易日排名买入",
                         "code": code, "name": name, "action": "buy",
                         "price": round(price, 4), "shares": shares,
                         "amount": round(cost, 2), "fee": round(commission, 2),

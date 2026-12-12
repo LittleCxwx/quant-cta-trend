@@ -327,6 +327,11 @@ main { max-width: 1680px; padding: 24px clamp(16px, 3vw, 48px); }
 button:disabled { opacity: .55; cursor: default; }
 .header-meta span, .results-heading button { white-space: nowrap; }
 #table-trades { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+.trade-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.trade-controls select { padding: 5px 8px; border: 1px solid #cbd7cf; border-radius: 6px; margin-left: 8px; }
+.results.pending { opacity: .65; }
+#preset-description, #schedule-summary { font-size: 12px; line-height: 1.6; }
 @media (max-width: 1020px) {
   .workbench { gap: 14px; grid-template-columns: 310px minmax(0, 1fr); }
   .results .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

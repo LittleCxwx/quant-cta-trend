@@ -34,7 +34,7 @@ from scripts.common import (
     UNIFIED_CSV,
     logger,
 )
-from scripts.strategy.config import WEEKDAYS, indicator_options, load_presets, save_preset
+from scripts.strategy.config import WEEKDAYS, builtin_presets, indicator_options, load_presets, normalize_strategy, save_preset
 from scripts.strategy.data_loader import get_default_loader
 from scripts.strategy.market_cache import HISTORY, RECENT
 
@@ -124,7 +124,8 @@ def update_status() -> dict:
 
 @app.get("/api/strategies")
 def strategies() -> dict:
-    return {"indicators": indicator_options(), "presets": load_presets(), "weekdays": WEEKDAYS}
+    return {"indicators": indicator_options(), "presets": load_presets(), "weekdays": WEEKDAYS,
+            "builtin_keys": list(builtin_presets())}
 
 
 @app.get("/api/research/catalog")
@@ -239,6 +240,7 @@ class BacktestRequest(BaseModel):
     no_benchmark: bool = Field(False)
     strategy: dict | None = None
     compare_original: bool = False
+    slippage: float = Field(0.0005, ge=0, le=0.02, allow_inf_nan=False)
 
 
 @app.post("/api/backtest")
@@ -252,13 +254,20 @@ def api_backtest(req: BacktestRequest) -> dict:
             init_cash=req.cash,
             c_rate=req.c_rate, t_rate=req.t_rate,
         )
-        result = run_backtest(
-            **options, select_stock_num=req.num, eps_threshold=req.eps, roe_threshold=req.roe,
-            exclude_st=not req.include_st,
-            include_benchmark=not req.no_benchmark,
-            strategy_config=req.strategy,
-        )
-        data = result.to_dict()
+        config = normalize_strategy(req.strategy)
+        if req.strategy and config["engine"] == "research":
+            from scripts.strategy.research import configured_backtest
+            data = configured_backtest(config, start=req.start.isoformat(), end=req.end.isoformat(),
+                                       cash=req.cash, commission=req.c_rate, slippage=req.slippage)
+        else:
+            result = run_backtest(
+                **options, select_stock_num=req.num, eps_threshold=req.eps, roe_threshold=req.roe,
+                exclude_st=not req.include_st,
+                include_benchmark=not req.no_benchmark,
+                strategy_config=req.strategy,
+            )
+            data = result.to_dict()
+            data["engine"] = "legacy"
         if req.compare_original:
             from scripts.strategy.config import default_strategy
             original = run_backtest(**options, include_benchmark=False, strategy_config=default_strategy())

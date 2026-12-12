@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from scripts.strategy.research import catalog, choose_stocks, simulate
+from scripts.strategy import config
 
 
 def quotes(day, prices=(10, 10), caps=(3e9, 4e9), changes=(0, 0)):
@@ -88,3 +89,66 @@ def test_limit_up_blocks_buy_and_down_blocks_sell():
     ])
     assert result["blocked_orders"]["sell"] == 1
     assert result["curve"][-1]["position_count"] == 1
+
+
+def test_builtins_match_research_rules_and_old_presets_load(tmp_path, monkeypatch):
+    presets_path = tmp_path / "presets.json"
+    presets_path.write_text('{"old": {"name": "旧方案"}}', encoding="utf-8")
+    monkeypatch.setattr(config, "PRESETS_PATH", presets_path)
+    presets = config.load_presets()
+    assert len(presets) == 9
+    assert presets["old"]["engine"] == "legacy"
+    for spec in catalog()["strategies"]:
+        preset = presets["research_" + spec["id"]]
+        assert preset["engine"] == "research"
+        assert preset["schedule"]["mode"] == "monthly"
+        assert preset["market_filter"] == spec["market_filter"]
+        enabled = {key for key, rule in preset["ranking"].items() if rule["enabled"]}
+        assert enabled == {"market_cap" if f["key"] == "cap" else f["key"] for f in spec["factors"]}
+    preset = presets["research_balanced"]
+    preset["name"] = "自定义均衡"
+    key, saved = config.save_preset(preset)
+    assert saved == config.load_presets()[key]
+    import json
+    assert set(json.loads(presets_path.read_text(encoding="utf-8"))) == {"old", key}
+    with pytest.raises(ValueError):
+        config.save_preset(preset, "research_balanced")
+
+
+def test_weekday_schedule_sells_on_requested_day_and_records_time():
+    spec = strategy("small_cap")
+    spec["schedule"] = {"buy_weekday": 3, "sell_weekday": 4}
+    days = [(day, quotes(day)) for day in ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-06"]]
+    result = simulate(
+        tuple((pd.Timestamp(day), frame) for day, frame in days), spec,
+        start="2025-01-02", count=1, cash=10_000., frequency="weekday",
+        commission=.00012, slippage=0., trend=pd.Series(dtype=bool),
+    )
+    buy, sell = result["trades"]
+    assert buy["date"] == "2025-01-02"
+    assert sell["date"] == "2025-01-03"
+    assert sell["signal_date"] == "2025-01-02"
+    assert sell["execution_time"] == "15:00 收盘模拟"
+    assert sell["reason"] == "到达设定卖出星期"
+    assert sell["amount"] == sell["price"] * sell["shares"]
+    assert result["curve"][-1]["position_count"] == 0
+    assert [event["sells"] for event in result["events"]] == [0, 1]
+
+
+def test_defensive_signal_on_buy_day_attempts_exit():
+    spec = strategy("trend_guard")
+    spec["schedule"] = {"buy_weekday": 3, "sell_weekday": 2}
+    days = ["2025-01-01", "2025-01-02", "2025-01-08", "2025-01-09"]
+    # 周三跌停使卖出失败，次日买入检查时的防守信号再次尝试退出。
+    frames = [quotes(day, changes=(-10, -10) if day == "2025-01-08" else (0, 0)) for day in days]
+    result = simulate(
+        tuple((pd.Timestamp(day), frame) for day, frame in zip(days, frames)), spec,
+        start="2025-01-02", count=1, cash=10_000., frequency="weekday",
+        commission=.00012, slippage=0.,
+        trend=pd.Series([True, True, False], index=pd.to_datetime(days[:3])),
+    )
+    sells = [trade for trade in result["trades"] if trade["action"] == "sell"]
+    assert len(sells) == 1
+    assert sells[0]["date"] == "2025-01-09"
+    assert sells[0]["reason"] == "趋势防守转现金"
+    assert result["curve"][-1]["position_count"] == 0

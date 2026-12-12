@@ -53,6 +53,17 @@
     </section>
 
     <section class="card">
+      <div class="section-title"><h2>单个策略与买卖时间</h2><label>选择策略<select id="focus-strategy"></select></label></div>
+      <p id="focus-description"></p>
+      <p id="focus-performance"></p>
+      <p id="focus-schedule" class="muted"></p>
+      <a id="edit-focused" href="/">调整这套策略的指标和买卖安排</a>
+      <p class="muted">下表按日期汇总模拟成交笔数，同一只股票可以持有多个调仓周期。买入和卖出标记也会显示在所选策略的资金曲线上。</p>
+      <div class="table-scroll"><table id="trade-calendar"><thead><tr><th>交易日期</th><th>信号日期</th><th>模拟成交时点</th><th>买入笔数</th><th>卖出笔数</th><th>趋势防守状态</th></tr></thead><tbody></tbody></table></div>
+      <p id="calendar-count" class="muted"></p>
+    </section>
+
+    <section class="card">
       <h2>逐年收益</h2>
       <p class="muted">每个年份只统计当前所选日期覆盖的部分，期末持仓按当日收盘价估值。</p>
       <div class="table-scroll"><table id="annual"><thead></thead><tbody></tbody></table></div>

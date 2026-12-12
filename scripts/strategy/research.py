@@ -30,7 +30,8 @@ _compare_lock = Lock()
 
 FACTOR_COLUMNS = {
     "cap": "cap", "roe": "roe", "momentum": "momentum",
-    "volatility": "volatility", "return_21": "return_21",
+    "volatility": "volatility", "return_21": "return_21", "eps": "eps",
+    "change_pct": "change_pct", "price": "close",
 }
 
 
@@ -111,14 +112,16 @@ def _window(start: str, end: str, feature_stamp: int, benchmark_stamp: int):
 def choose_stocks(snapshot: pd.DataFrame, strategy: dict, count: int) -> pd.DataFrame:
     """根据已知截面的百分位得分选股，缺失因子按不可选处理。"""
     eligible = (
-        ~snapshot["name"].fillna("").str.contains(r"ST|退", case=False, regex=True)
+        ~snapshot["name"].fillna("").str.contains(
+            r"ST|退" if strategy.get("exclude_st", True) else "退", case=False, regex=True)
         & ~snapshot["code"].str.startswith(("300", "301", "688", "689", "8", "92", "43"))
         & (snapshot["close"] >= 2)
         & (snapshot["cap"] >= 2_000_000_000)
         & (snapshot["observations"] >= 253)
         & (snapshot["active_days"] >= 5)
     )
-    financial = strategy.get("eps_min") is not None or strategy.get("roe_min") is not None
+    financial = (strategy.get("eps_min") is not None or strategy.get("roe_min") is not None or
+                 any(factor["key"] in ("eps", "roe") for factor in strategy["factors"]))
     if financial:
         # 公告日没有时间字段，保守地至少晚一个交易日再使用。
         eligible &= snapshot["notice"].notna() & (snapshot["notice"] < snapshot["date"])
@@ -174,7 +177,7 @@ def simulate(
     initial = cash
     positions: dict[str, int] = {}
     marks: dict[str, float] = {}
-    rows, trades = [], []
+    rows, trades, events = [], [], []
     fees = 0.0
     peak = cash
     previous = None
@@ -188,15 +191,24 @@ def simulate(
         if positions:
             marks.update(quotes["close"].reindex(list(positions)).dropna().to_dict())
         equity = cash + sum(marks[code] * shares for code, shares in positions.items())
+        schedule = strategy.get("schedule", {})
         due = not rows
         if previous is not None:
             prior_day, snapshot = previous
             current_period = day.to_period("M") if frequency == "monthly" else day.to_period("W-SUN")
             prior_period = prior_day.to_period("M") if frequency == "monthly" else prior_day.to_period("W-SUN")
             due |= current_period != prior_period
+        buy_due = due
+        sell_due = due
+        if frequency == "weekday":
+            buy_due = day.weekday() == schedule.get("buy_weekday", 3)
+            sell_due = day.weekday() == schedule.get("sell_weekday", 2)
+            due = buy_due or sell_due
         if due and previous is not None:
             picks = choose_stocks(snapshot, strategy, count)
-            if strategy["market_filter"] and not bool(trend.get(prior_day, False)):
+            defensive = strategy["market_filter"] and not bool(trend.get(prior_day, False))
+            sell_due |= bool(defensive)
+            if defensive or not buy_due:
                 picks = picks.iloc[:0]
             last_signal = str(prior_day.date())
             last_picks = json.loads(picks.reset_index(drop=True).to_json(
@@ -208,9 +220,14 @@ def simulate(
                 if code in quotes.index:
                     targets[code] = int((equity / count) // (float(quotes.at[code, "close"]) * 100)) * 100
 
-            for code in sorted(set(positions) | set(targets)):
+            first_trade = len(trades)
+            sell_reason = "趋势防守转现金" if defensive else "定期调仓减持或移出候选"
+            if frequency == "weekday" and not defensive:
+                sell_reason = "到达设定卖出星期"
+            sell_codes = sorted(set(positions) | set(targets)) if sell_due else []
+            for code in sell_codes:
                 held = positions.get(code, 0)
-                wanted = targets.get(code, 0)
+                wanted = 0 if frequency == "weekday" else targets.get(code, 0)
                 if held <= wanted:
                     continue
                 if code not in quotes.index:
@@ -238,6 +255,8 @@ def simulate(
                     "date": str(day.date()), "signal_date": last_signal, "action": "sell", "code": code,
                     "name": str(quotes.at[code, "name"]), "shares": shares,
                     "price": round(price, 4), "fee": round(fee, 2),
+                    "amount": round(amount, 2), "cash_after": round(cash, 2),
+                    "execution_time": "15:00 收盘模拟", "reason": sell_reason,
                 })
 
             # 已有持仓先卖后买，现金不足时按排名依次分配。
@@ -246,7 +265,8 @@ def simulate(
                 if wanted <= 0:
                     continue
                 rate = quotes.at[code, "change_pct"]
-                if not pd.notna(rate) or rate >= 9.5:
+                threshold = 4.8 if "ST" in str(quotes.at[code, "name"]).upper() else 9.5
+                if not pd.notna(rate) or rate >= threshold:
                     blocked["buy"] += 1
                     continue
                 close = float(quotes.at[code, "close"])
@@ -267,7 +287,16 @@ def simulate(
                     "date": str(day.date()), "signal_date": last_signal, "action": "buy", "code": code,
                     "name": str(quotes.at[code, "name"]), "shares": shares,
                     "price": round(price, 4), "fee": round(fee, 2),
+                    "amount": round(amount, 2), "cash_after": round(cash, 2),
+                    "execution_time": "15:00 收盘模拟", "reason": "按前一交易日排名买入或补足仓位",
                 })
+            completed = trades[first_trade:]
+            events.append({
+                "date": str(day.date()), "signal_date": last_signal,
+                "execution_time": "15:00 收盘模拟", "defensive": bool(defensive),
+                "buys": sum(t["action"] == "buy" for t in completed),
+                "sells": sum(t["action"] == "sell" for t in completed),
+            })
         value = sum(marks[code] * shares for code, shares in positions.items())
         total = cash + value
         peak = max(peak, total)
@@ -282,12 +311,14 @@ def simulate(
         "id": strategy["id"], "name": strategy["name"], "metrics": metrics, "annual": annual,
         "curve": rows, "trades": trades, "last_signal": last_signal,
         "last_picks": last_picks, "blocked_orders": blocked,
+        "events": events,
     }
 
 
 def compare(
     start: str, end: str, cash: float = 100_000, count: int = 20,
     frequency: str = "monthly", commission: float = 0.00012, slippage: float = 0.0005,
+    custom_strategy: dict | None = None,
 ) -> dict:
     started = perf_counter()
     if date.fromisoformat(start) > date.fromisoformat(end):
@@ -296,7 +327,7 @@ def compare(
         raise ValueError("多策略统一比较从 2019-02-01 起，以预留一年指标历史")
     if not 1 <= count <= 100 or not math.isfinite(cash) or cash <= 0:
         raise ValueError("请设置有效的起始资金与持股数量")
-    if frequency not in ("monthly", "weekly"):
+    if frequency not in (("monthly", "weekly", "weekday") if custom_strategy else ("monthly", "weekly")):
         raise ValueError("调仓频率应为 monthly 或 weekly")
     if not 0 <= commission <= 0.01 or not 0 <= slippage <= 0.02:
         raise ValueError("手续费或滑点超出支持范围")
@@ -308,6 +339,8 @@ def compare(
             "start": start, "end": end, "cash": cash, "count": count,
             "frequency": frequency, "commission": commission, "slippage": slippage,
         }
+        if custom_strategy is not None:
+            settings["strategy"] = custom_strategy
         signature = json.dumps([settings, _version()], sort_keys=True)
         key = hashlib.sha256(signature.encode()).hexdigest()[:24]
         path = RESULT_DIR / (key + ".json")
@@ -326,7 +359,7 @@ def compare(
             end_note = "结束日按本地最近可用交易日计算"
         else:
             end_note = ""
-        strategies = catalog()["strategies"]
+        strategies = [custom_strategy] if custom_strategy is not None else catalog()["strategies"]
         results = [simulate(days, strategy, start=start, count=count, cash=cash, frequency=frequency,
                             commission=commission, slippage=slippage, trend=trend)
                    for strategy in strategies]
@@ -361,3 +394,32 @@ def compare(
         tmp.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         os.replace(tmp, path)
         return result
+
+
+def configured_backtest(config: dict, *, start: str, end: str, cash: float,
+                        commission: float, slippage: float) -> dict:
+    """让方案编辑器和研究比较共用同一套指标、选股与收盘成交计算。"""
+    from scripts.strategy.config import normalize_strategy
+
+    config = normalize_strategy(config)
+    spec = {
+        "id": "custom", "name": config["name"], "market_filter": config["market_filter"],
+        "exclude_st": config["exclude_st"], "schedule": config["schedule"],
+        "eps_min": config["filters"]["eps"]["min"] if config["filters"]["eps"]["enabled"] else None,
+        "roe_min": config["filters"]["roe"]["min"] if config["filters"]["roe"]["enabled"] else None,
+        "factors": [{"key": "cap" if key == "market_cap" else key,
+                     "higher": not rule["ascending"], "weight": rule["weight"]}
+                    for key, rule in config["ranking"].items() if rule["enabled"] and rule["weight"] > 0],
+    }
+    result = compare(start, end, cash, config["select_stock_num"], config["schedule"]["mode"],
+                     commission, slippage, custom_strategy=spec)
+    selected = result["strategies"][0]
+    rows = [dict(row, bench_value=bench["total_asset"]) for row, bench in
+            zip(selected["curve"], result["benchmark"]["curve"])]
+    return {
+        "params": {"init_cash": cash, "strategy": config}, "asset_curve": rows,
+        "trades": selected["trades"], "events": selected["events"],
+        "metrics": {**selected["metrics"], "基准累计收益率": result["benchmark"]["metrics"]["累计收益率"]},
+        "blocked_orders": selected["blocked_orders"], "elapsed_seconds": result["elapsed_seconds"],
+        "cached": result["cached"], "engine": "research",
+    }
