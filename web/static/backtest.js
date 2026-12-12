@@ -38,7 +38,18 @@
   }
 
   function loadPreset(key, strategy = catalog.presets[key]) {
-    if (!strategy) return;
+    const base = catalog.presets[key] || catalog.presets.original;
+    const saved = strategy && typeof strategy === "object" ? strategy : {};
+    strategy = {
+      ...base, ...saved,
+      schedule: {...base.schedule, ...saved.schedule},
+      filters: Object.fromEntries(["eps", "roe"].map(id =>
+        [id, {...base.filters[id], ...saved.filters?.[id]}])),
+      ranking: Object.fromEntries(catalog.indicators.map(meta => [meta.key, {
+        enabled: false, weight: 1, ascending: meta.ascending,
+        ...base.ranking[meta.key], ...saved.ranking?.[meta.key],
+      }])),
+    };
     preset.value = key;
     $("#strategy-name").value = strategy.name;
     $("#save-current").disabled = catalog.builtin_keys.includes(key);
@@ -376,6 +387,7 @@
     ).join("");
     let draft;
     try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch {}
+    if (!draft || typeof draft !== "object" || Array.isArray(draft)) draft = null;
     const requested = new URLSearchParams(location.search).get("preset");
     const key = catalog.presets[requested] ? requested : catalog.presets[draft?.key] ? draft.key : "original";
     showPresets(key);

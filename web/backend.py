@@ -17,6 +17,7 @@ API:
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import date, datetime
 from pathlib import Path
@@ -25,7 +26,7 @@ from time import perf_counter
 from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -53,6 +54,17 @@ app = FastAPI(
 logging.basicConfig(level=logging.INFO)
 _update_lock = Lock()
 _update_state = {"status": "idle"}
+
+
+def render_page(path: Path) -> HTMLResponse:
+    """将页面与其当前脚本版本绑定，升级后自动跳过旧浏览器缓存。"""
+    content = path.read_text(encoding="utf-8")
+    for name in ("style.css", "app.js", "backtest.js", "research.css", "research.js"):
+        reference = f'static/{name}"'
+        if reference in content:
+            version = hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]
+            content = content.replace(reference, f'static/{name}?v={version}"')
+    return HTMLResponse(content, headers={"Cache-Control": "no-store"})
 
 
 # ===== 辅助:把单日截面转成 dict(给前端)=====
@@ -156,8 +168,8 @@ def research_compare(req: ResearchRequest) -> dict:
 
 
 @app.get("/research")
-def research_page() -> FileResponse:
-    return FileResponse(str(STATIC_DIR / "research.html"))
+def research_page() -> HTMLResponse:
+    return render_page(STATIC_DIR / "research.html")
 
 
 class PresetRequest(BaseModel):
@@ -366,7 +378,7 @@ if STATIC_DIR.exists():
 
 
 @app.get("/")
-def index() -> FileResponse:
+def index() -> HTMLResponse:
     if not INDEX_HTML.exists():
         raise HTTPException(404, f"index.html 不存在: {INDEX_HTML}")
-    return FileResponse(str(INDEX_HTML))
+    return render_page(INDEX_HTML)
